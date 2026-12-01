@@ -1,54 +1,75 @@
-"""LLM provider Cloud ultra-rapide (Alternative officielle à Bedrock)."""
+"""Cloud LLM provider using the official Groq SDK."""
 
 import os
+from groq import Groq, RateLimitError
 from src.agents.llm.base import LLMProvider
 
 
 class CloudLLMProvider(LLMProvider):
-    """Fournisseur LLM Cloud via le SDK Groq officiel."""
+    """Cloud LLM provider via Groq."""
 
     def __init__(
         self,
         api_token: str | None = None,
-        # Modèle de chat ultra-fiable disponible sur ton compte
         model: str = "qwen/qwen3.8-27b",
     ):
-        self.api_token = api_token or os.getenv("GROQ_API_TOKEN") or os.getenv("GROQ_API_KEY")
+        self.api_token = (
+            api_token
+            or os.getenv("GROQ_API_TOKEN")
+            or os.getenv("GROQ_API_KEY")
+        )
         self.model = model
 
     def is_available(self) -> bool:
-        """Vérifie si le token est configuré."""
-        return bool(self.api_token and self.api_token.startswith("gsk_"))
-
-    def generate(self, prompt: str) -> str:
-        """Génère l'explication complète dans le Cloud."""
-        if not self.is_available():
-            raise RuntimeError(
-                "GROQ_API_TOKEN manquant ou invalide dans le fichier .env."
-            )
-
-        from groq import Groq
-
-        client = Groq(api_key=self.api_token)
-        chat_completion = client.chat.completions.create(
-            messages=[
-                {
-                    "role": "system",
-                    "content": "You are a cybersecurity expert assistant analyzing vulnerabilities. Follow the exact requested structure and report verified facts only.",
-                },
-                {"role": "user", "content": prompt},
-            ],
-            model=self.model,
-            temperature=0.2,
-            # On donne 1024 tokens pour que les 6 sections soient complètes
-            max_tokens=1024,
+        return bool(
+            self.api_token
+            and self.api_token.startswith("gsk_")
         )
 
-        message = chat_completion.choices[0].message
-        content = getattr(message, "content", "") or ""
-        
-        # Sécurité de fallback si le modèle a renvoyé dans un champ de raisonnement
-        if not content and hasattr(message, "reasoning"):
-            content = getattr(message, "reasoning", "") or ""
+    def generate(self, prompt: str) -> str:
+        if not self.is_available():
+            raise RuntimeError(
+                "GROQ_API_TOKEN manquant ou invalide."
+            )
 
-        return str(content).strip()
+        client = Groq(
+            api_key=self.api_token,
+            max_retries=0,
+            timeout=60.0,
+        )
+
+        try:
+            response = client.chat.completions.create(
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a cybersecurity expert assistant. "
+                            "Follow the requested structure and report "
+                            "verified facts only."
+                        ),
+                    },
+                    {"role": "user", "content": prompt},
+                ],
+                model=self.model,
+                temperature=0.2,
+                max_tokens=768,
+            )
+        except RateLimitError as error:
+            raise RuntimeError(
+                "Quota Groq temporairement atteint (429). "
+                "Attends le renouvellement du quota avant de réessayer. "
+                "Aucune nouvelle requête automatique n'a été envoyée."
+            ) from error
+        except Exception as error:
+            raise RuntimeError(
+                f"Erreur lors de l'appel Groq : {error}"
+            ) from error
+
+        message = response.choices[0].message
+        content = getattr(message, "content", "") or ""
+
+        if not content.strip():
+            raise ValueError("Groq a retourné une réponse vide.")
+
+        return content.strip()

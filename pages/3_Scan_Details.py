@@ -221,7 +221,23 @@ with analysis_tab:
                                     provider = OllamaProvider(timeout=60)
 
                                 agent = LLMExplanationAgent(provider=provider)
+
+                                # Diagnostic et validation des données avant l'appel au LLM.
+                                st.write("DEBUG - CVE:", finding.get("cve_id"))
+                                st.write("DEBUG - Champs disponibles:", list(finding.keys()))
+                                LLMExplanationAgent._validate_analysis(finding)
+
                                 result = agent.explain(finding)
+
+                                st.write("DEBUG - Provider:", provider.__class__.__name__)
+                                st.write(
+                                    "DEBUG - Explication générée:",
+                                    bool(result.get("explanation")),
+                                )
+                                st.write(
+                                    "DEBUG - Erreurs de validation:",
+                                    result.get("validation_errors"),
+                                )
 
                             st.session_state[explanation_key] = result
                             st.rerun()
@@ -428,7 +444,6 @@ with analysis_tab:
                                 if approve_col.button(
                                     "Approve plan",
                                     key=f"approve_plan_{selected_scan_id}_{cve_id}",
-                                    disabled=not has_reviewer,
                                     help="Enter a reviewer name above to approve the plan." if not has_reviewer else None,
                                     type="primary",
                                 ):
@@ -468,7 +483,6 @@ with analysis_tab:
                                 if reject_col.button(
                                     "Reject plan",
                                     key=f"reject_plan_{selected_scan_id}_{cve_id}",
-                                    disabled=not (has_reviewer and has_rejection_reason),
                                     help="Enter both a reviewer name and a rejection reason to reject." if not (has_reviewer and has_rejection_reason) else None,
                                 ):
                                     if not has_reviewer or not has_rejection_reason:
@@ -581,7 +595,7 @@ with analysis_tab:
                                         key=f"download_report_{selected_scan_id}_{cve_id}",
                                         width="stretch",
                                     )
-                                                                        # Bouton d'archivage vers Amazon S3
+                                    # Bouton d'archivage vers Amazon S3
                                     if st.button(
                                         "☁️ Archiver ce rapport sur Amazon S3",
                                         key=f"upload_s3_{selected_scan_id}_{cve_id}",
